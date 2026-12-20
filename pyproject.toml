@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "psytile"
+dynamic = ["version"]          # psytile/__init__.py の __version__ を使う
+description = "APA 7th edition style tables (three-line tables) and figures with matplotlib"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "so" }]
+dependencies = [
+    "matplotlib>=3.5",
+    "numpy",
+]
+keywords = ["APA", "table", "booktabs", "three-line table", "matplotlib", "psychology"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/sogenai/psytile"
+Issues = "https://github.com/sogenai/psytile/issues"
+
+[tool.setuptools.packages.find]
+include = ["psytile*"]         # demo.py と tests/ はパッケージに含めない
+
+[tool.setuptools.dynamic]
+version = { attr = "psytile.__version__" }
+
+[tool.setuptools.package-data]
+"psytile._fonts" = ["*"]       # 同梱フォント用フォルダ（README を含む）
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]             # インストールせずに pytest を実行できるように

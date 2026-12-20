@@ -1,0 +1,2 @@
+include CHANGELOG.md demo.py
+recursive-include tests *.py

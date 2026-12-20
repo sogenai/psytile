@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+
+# demo.py の出力
+output/
+
+# 同梱しないフォント本体（README だけ残す）
+psytile/_fonts/*
+!psytile/_fonts/README.md
+
+# OS・エディタ
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.ipynb_checkpoints/
