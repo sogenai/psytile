@@ -11,10 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import matplotlib as mpl
-import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-from .element import ApaElement
+from .element import ApaElement, new_figure
 from .style import merge_styles, text_kwargs
 
 __all__ = ["ApaTable", "Rule", "Spanner", "SectionRow"]
@@ -107,8 +106,10 @@ class ApaTable(ApaElement):
 
     体裁
     ----
-    col_align : str or list
+    col_align : str or list, optional
         'left' / 'center' / 'right' / 'decimal'。文字列1つなら第1列以降に適用。
+        省略時は書式の table_col_align（APA は 'center'、心理学研究と JPR は
+        小数点を揃える 'decimal'）。
     col_widths : dict or list, optional
         列幅（インチ）。指定した列は自動で折り返す。
     max_col_width : float
@@ -132,7 +133,7 @@ class ApaTable(ApaElement):
     def __init__(self, data, headers, spanners=None,
                  top_rule="thick", header_rule="thin", bottom_rule="thick",
                  spanner_rule="thin", rules=None,
-                 col_align="center", col_widths=None, max_col_width=2.6,
+                 col_align=None, col_widths=None, max_col_width=2.6,
                  column_styles=None, row_styles=None, cell_styles=None,
                  header_style=None, body_style=None, indent=None,
                  formatters=None, cell_pad=0.09, row_pad=0.05,
@@ -150,6 +151,8 @@ class ApaTable(ApaElement):
         self.spanner_rule = spanner_rule
         self.rules = list(rules or [])
 
+        if col_align is None:
+            col_align = self.style.table_col_align   # 書式の既定（jpa は decimal）
         if isinstance(col_align, str):
             self.col_align = ["left"] + [col_align] * (self.ncols - 1)
         else:
@@ -227,9 +230,11 @@ class ApaTable(ApaElement):
         for cells in body_cells:
             if cells:
                 texts.extend(cells)
+        # 長い記号から順に探して取り除く（*** の中の * を数えないように）
+        marks = sorted(self.style.p_levels, key=len, reverse=True)
         for text in texts:
             s = str(text)
-            for mark in ("***", "**", "*"):
+            for mark in marks:
                 if mark in s:
                     found.add(mark)
                     s = s.replace(mark, "")
@@ -369,7 +374,7 @@ class ApaTable(ApaElement):
             total_h = (2 * s.margin + caption_h + gap_caption + table_h
                        + gap_note + notes_h)
 
-            fig = plt.figure(figsize=(total_w, total_h))
+            fig = new_figure(self.style.rc, (total_w, total_h))
             fig.patch.set_facecolor("white")
 
             x0 = s.margin
@@ -390,8 +395,9 @@ class ApaTable(ApaElement):
                         tk = self._tk(merge_styles(self.header_style,
                                                    sp.style), "header")
                         base = y + self.row_pad + self.measurer.ascent(**tk)
-                        fig.text(cx / total_w, 1 - base / total_h, sp.text,
-                                 ha=sp.align, va="baseline", **tk)
+                        self.measurer.draw_text(
+                            fig, cx / total_w, 1 - base / total_h, sp.text,
+                            ha=sp.align, va="baseline", **tk)
                     y += height
                     for sp in payload:
                         if sp.rule:
@@ -420,9 +426,10 @@ class ApaTable(ApaElement):
                     asc = self.measurer.ascent(**tk)
                     yy = y + self.row_pad
                     for line in L["body_lines"][i]:
-                        fig.text((x0 + self.cell_pad + indent) / total_w,
-                                 1 - (yy + asc) / total_h, line, ha="left",
-                                 va="baseline", **tk)
+                        self.measurer.draw_text(
+                            fig, (x0 + self.cell_pad + indent) / total_w,
+                            1 - (yy + asc) / total_h, line, ha="left",
+                            va="baseline", **tk)
                         yy += lh_body
                 else:
                     self._draw_row(fig, total_w, total_h, L, y, i,
@@ -475,8 +482,9 @@ class ApaTable(ApaElement):
                     cx, ha = right, "right"
                 else:
                     cx, ha = (left + right) / 2, "center"
-                fig.text(cx / total_w, 1 - (yy + asc) / total_h, line,
-                         ha=ha, va="baseline", **tk)
+                self.measurer.draw_text(fig, cx / total_w,
+                                        1 - (yy + asc) / total_h, line,
+                                        ha=ha, va="baseline", **tk)
                 yy += line_h
 
     def _hline(self, fig, total_w, total_h, x_start, x_end, y_inch, lw,

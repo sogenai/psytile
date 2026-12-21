@@ -5,21 +5,24 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "psytile"
 dynamic = ["version"]          # psytile/__init__.py の __version__ を使う
-description = "APA 7th edition style tables (three-line tables) and figures with matplotlib"
+description = "Journal-style tables (three-line tables) and figures with matplotlib: APA 7th edition, the JPA manual (Japanese) and JPR"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "so" }]
 dependencies = [
-    "matplotlib>=3.5",
+    "matplotlib>=3.6",          # 3.6 以降：文字ごとのフォントの切り替え（和欧混植）
     "numpy",
 ]
-keywords = ["APA", "table", "booktabs", "three-line table", "matplotlib", "psychology"]
+keywords = ["APA", "JPA", "table", "booktabs", "three-line table", "matplotlib",
+            "psychology", "Japanese"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Visualization",
+    "Natural Language :: Japanese",
+    "Natural Language :: English",
 ]
 
 [project.optional-dependencies]

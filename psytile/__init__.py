@@ -2,7 +2,16 @@
 psytile
 =======
 
-APA第7版に準拠した図と表を、同じ操作感で作るためのパッケージ。
+心理学の論文向けの三線表と図を、学会の書式に合わせて作るためのパッケージ。
+
+書式はプリセットとして選べる::
+
+    apa_style()               APA Publication Manual 第7版（英文）
+    jpa_style()               日本心理学会『執筆・投稿の手びき（2022年版）』心理学研究（和文）
+    jpa_style(language="en")  同上（英文の図表）
+    jpr_style()               Japanese Psychological Research
+
+学会や研究室の書式は ``register_style()`` で追加できる。
 
 図も表も APAでは同じ構造を持つ（番号 → タイトル → 本体 → 注）ため、
 このパッケージでは共通の基底クラス ApaElement にその部分をまとめている。
@@ -14,9 +23,9 @@ APA第7版に準拠した図と表を、同じ操作感で作るためのパッ�
 基本的な使い方
 --------------
 
-    from psytile import ApaDocument, Rule, Spanner, sup
+    from psytile import ApaDocument, Rule, Spanner, apa_style, sup
 
-    doc = ApaDocument(auto_number=True, font_size=10)
+    doc = ApaDocument(style=apa_style(), font_size=10)
 
     fig1 = doc.bar(
         x=["Control", "Treatment"], y=[3.2, 4.8], yerr=[0.4, 0.5],
@@ -49,10 +58,9 @@ matplotlib には和文フォントが同梱されていないため、初回だ
     import psytile
     psytile.install_japanese_font()          # 約9MB、キャッシュに保存
 
-    doc = ApaDocument(japanese=True, figure_label="図", table_label="表",
-                      note_label="注.")
+    doc = ApaDocument(style=jpa_style())     # 心理学研究の和文の図表
 
-自動で取得させる場合は ``ApaDocument(japanese=True, download_fonts=True)``。
+自動で取得させる場合は ``ApaDocument(style=jpa_style(download_fonts=True))``。
 オフライン環境では ``psytile/_fonts/`` にフォントを置くか、環境変数
 ``PSYTILE_FONT_DIR`` で場所を指定する。現在の状況は
 ``psytile.font_status()`` で確認できる。
@@ -74,11 +82,13 @@ from .figure import (ApaFigure, BarFigure, HistogramFigure, LineFigure,
 from .fonts import (available_japanese_families, cache_dir, font_dirs,
                     font_status, install_font_from_url, install_japanese_font,
                     register_local_fonts)
+from .presets import (apa_style, get_style, jpa_style, jpr_style, list_styles,
+                      register_style, style_info)
 from .style import ApaStyle
 from .table import ApaTable, Rule, SectionRow, Spanner
 from .text import Measurer, apa_num, format_p, sup
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     # ファサード
@@ -88,8 +98,11 @@ __all__ = [
     "SigBar",
     # 表
     "ApaTable", "Rule", "Spanner", "SectionRow",
+    # 書式
+    "ApaStyle", "apa_style", "jpa_style", "jpr_style",
+    "register_style", "get_style", "list_styles", "style_info",
     # 共通
-    "ApaStyle", "ApaElement", "Numbering", "Caption", "Measurer",
+    "ApaElement", "Numbering", "Caption", "Measurer",
     # フォント
     "install_japanese_font", "install_font_from_url", "register_local_fonts",
     "available_japanese_families", "font_status", "font_dirs", "cache_dir",

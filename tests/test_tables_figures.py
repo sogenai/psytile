@@ -30,7 +30,7 @@ def make_table(**kwargs):
 
 
 def test_version():
-    assert psytile.__version__ == "0.3.0"
+    assert psytile.__version__ == "0.4.0"
 
 
 # ----------------------------------------------------------------- 数値の整形
@@ -141,12 +141,12 @@ def test_figures_and_tables_are_numbered_separately(tmp_path):
     assert names == ["figure1.png", "table1.png", "figure2.png"]
 
 
-def test_japanese_labels(tmp_path):
+def test_japanese_labels(tmp_path, recwarn):
     if not psytile.available_japanese_families():
         pytest.skip("和文フォントがない環境")
-    doc = ApaDocument(japanese=True, figure_label="図", table_label="表",
-                      note_label="注.")
+    doc = ApaDocument(style="jpa", figure_label="図", table_label="表")
     t = doc.table(data=["学年", ["1年生", 18, 36]], headers=["特性", "n", "%"],
                   title="参加者の特性", note="数値は架空のものである。")
     assert t.caption_text() == "表 1"
     t.save(tmp_path / "jp.png")
+    assert not [w for w in recwarn if "missing from font" in str(w.message)]

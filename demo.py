@@ -2,16 +2,21 @@
 
     python demo.py
 
-output/ に figure1〜3, table1〜2 が出力される。
-図表の数値はすべて説明用の架空のものである。
+output/apa/ に APA 第7版（英文）の図表、output/jpa/ に心理学研究（和文）の
+図表が出力される。図表の数値はすべて説明用の架空のものである。
 """
 
 import numpy as np
 
-from psytile import ApaDocument, Rule, SigBar, Spanner, apa_num, sup
+import psytile
+from psytile import (ApaDocument, Rule, SigBar, Spanner, apa_num, apa_style,
+                     jpa_style, sup)
 
+# ======================================================================
+# APA 第7版（英文）
+# ======================================================================
 # 書式と通し番号を1か所で決める。以降の図表はすべてこの設定を共有する。
-doc = ApaDocument(auto_number=True, font_size=10, font_family="sans-serif")
+doc = ApaDocument(style=apa_style(), font_size=10, font_family="sans-serif")
 
 # ---------------------------------------------------------------- Figure 1
 fig1 = doc.bar(
@@ -26,7 +31,7 @@ fig1 = doc.bar(
     ],
     title="Mean Recall Scores as a Function of Dose Condition",
     note="Error bars represent 95% confidence intervals. N = 126.",
-    specific_notes={"a": "Two participants were excluded for incomplete data."},
+    probability_note=True,
 )
 fig1.ax.set_yticks(range(0, 9, 2))        # 描画後の微調整はいつでも可能
 
@@ -44,11 +49,13 @@ fig2 = doc.scatter(
 )
 
 # ---------------------------------------------------------------- Figure 3
+# 横軸が 1, 2, 3 ... の整数なら、目盛りもその位置だけになる
 fig3 = doc.line(
-    x=["1", "2", "3", "4", "5"],
+    x=[1, 2, 3, 4, 5],
     y=[[2.0, 3.1, 4.0, 4.6, 5.0], [1.8, 2.4, 2.9, 3.1, 3.2]],
     xlabel="Session", ylabel="Mean Accuracy",
     legend_labels=["Training", "Control"],
+    origin="y",                       # 縦軸だけ 0 から始める
     title="Mean Accuracy Across Sessions by Group",
     note="Error bars are omitted for clarity.",
 )
@@ -100,12 +107,13 @@ tbl2 = doc.table(
     note="Number of students = 640, number of classes = 32. "
          "CI = confidence interval; LL = lower limit; UL = upper limit. "
          "The data are fictitious.",
+    # 特定注は、一般注の次の段落にまとめて続けて書く（APA 第7版）
     specific_notes=["Hours per day, centered at the sample mean.",
                     "Self-rated on a 5-point scale."],
     probability_note=True,       # 表中のアスタリスクから水準を自動検出
 )
 
-paths = doc.save_all("output", fmt="png")
+paths = doc.save_all("output/apa", fmt="png")
 for element, path in zip(doc.elements, paths):
     print(f"{element.caption_text():<10} -> {path}")
 
@@ -114,39 +122,54 @@ print("\nAs shown in", fig1.caption_text() + ",", "recall improved with dose.")
 print(apa_num(0.4531, 2, leading_zero=False))   # -> .45
 
 
-# ================================================================= 日本語
+# ======================================================================
+# 心理学研究（日本心理学会『執筆・投稿の手びき』）・和文
+# ======================================================================
 # matplotlib には和文フォントが同梱されていないため、初回だけ用意が必要。
-#   psytile.install_japanese_font()              # 明示的に取得（約9MB）
-#   ApaDocument(japanese=True, download_fonts=True)  # 無ければ自動で取得
+# download_fonts=True にすると、明朝体（Noto Serif JP、約12MB）が無ければ取得する。
 # オフライン環境では psytile/_fonts/ に置くか PSYTILE_FONT_DIR を設定する。
-import psytile
-
 status = psytile.font_status()
 print("\n使用可能な和文フォント:", status["japanese_available"] or "なし")
 
-jp = ApaDocument(japanese=True, download_fonts=True, font_size=10,
-                 figure_label="図", table_label="表", note_label="注.")
+jp = ApaDocument(style=jpa_style(download_fonts=True), font_size=10)
 
+# 番号は「Table 1」「Figure 1」（日本語の論文でも英語表記）、太字にしない。
+# 題は次の行に立体で書き、末尾に句点を付けない。
 jp.table(
     data=["学年",
-          ["1年生", 18, 36, 16, 32],
-          ["2年生以上", 32, 64, 34, 68]],
-    headers=["参加者の特性", "n", "%", "n", "%"],
+          ["1年生", 18, "36.0", 16, "32.0"],
+          [f"2年生以上{sup('a')}", 32, "64.0", 34, "68.0"]],
+    headers=["参加者の特性", "$n$", "%", "$n$", "%"],   # 統計記号は斜体
     spanners=[Spanner("オンライン群", 1, 2), Spanner("対面群", 3, 4)],
     indent={1: 1, 2: 1},
-    header_style={"style": "italic"},
-    cell_styles={(-1, 0): {"style": "normal"}},
     title="実施形態別の参加者の特性",
-    note="N = 100（各群 n = 50）。数値は説明用の架空のものである。",
+    # 和文の中でも $...$ で統計記号を斜体にできる
+    note="$N$ = 100（各群 $n$ = 50）。数値は説明用の架空のものである。",
+    specific_notes=["3年生以上を含む。"],
 )
 jp.bar(
     x=["統制群", "介入群"], y=[3.1, 4.6], yerr=[0.30, 0.35],
-    xlabel="条件", ylabel="平均得点",
+    xlabel="条件", ylabel="平均得点（点）",          # 和文の縦軸ラベルは縦書きになる
     significance_bars=[((0, 1), 0.004)],
+    probability_note=True,                           # 「**p < .01.」
     title="条件別の平均得点",
-    note="エラーバーは95%信頼区間を示す。数値は架空のものである。",
+    note="エラーバーは標準誤差を示す。",              # エラーバーの意味は必ず書く
+)
+jp.line(
+    x=[1, 2, 3, 4], y=[[420, 380, 350, 330], [460, 430, 420, 400]],
+    xlabel="セッション", ylabel="反応時間 (ms)",
+    legend_labels=["訓練群", "統制群"],
+    axis_break=True,                 # 縦軸が 0 から始まらないことを示す印
+    title="セッションごとの反応時間",
+    note="数値は架空のものである。",
 )
 
+# 心理学研究では、図の中の最小の文字を 7 pt にしたときの横幅で
+# 掲載幅（半ページ 7 cm／全幅 14 cm）が決まる
+for element in jp.elements:
+    if hasattr(element, "size_check"):
+        print(element.caption_text(), element.size_check())
+
 # 投稿用にはベクター形式を推奨（Type 3 を避けた CID フォント埋め込みになる）
-for path in jp.save_all("output/ja", fmt="pdf"):
+for path in jp.save_all("output/jpa", fmt="pdf"):
     print("  ->", path)

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
+
 import matplotlib as mpl
-import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 
 from .caption import Caption
 from .style import ApaStyle
@@ -41,6 +44,58 @@ class Numbering:
             self._counters[k] = start
 
 
+class StyledFigure(Figure):
+    """psytile の書式（rcParams）を、描画のたびに必ず適用する Figure。
+
+    matplotlib はフォントなどを「描画する時点」の rcParams で決めるため、
+    psytile の外（ノートブックの自動表示や ``figure.savefig()`` の直接呼び出し）で
+    描かれると既定のフォントに戻り、和文が豆腐になる。書式を Figure 自身に
+    持たせ、描画・保存・範囲計算のたびに適用することで、誰がいつ描いても
+    同じ結果になるようにする。
+    """
+
+    def __init__(self, *args, psytile_rc=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._psytile_rc = dict(psytile_rc or {})
+
+    def draw(self, renderer):
+        with mpl.rc_context(self._psytile_rc):
+            return super().draw(renderer)
+
+    def get_tightbbox(self, *args, **kwargs):
+        with mpl.rc_context(self._psytile_rc):
+            return super().get_tightbbox(*args, **kwargs)
+
+
+class StyledCanvas(FigureCanvasAgg):
+    """保存処理の全体（PDF のフォント埋め込みを含む）に書式を適用するキャンバス。"""
+
+    def print_figure(self, *args, **kwargs):
+        with mpl.rc_context(getattr(self.figure, "_psytile_rc", {})):
+            return super().print_figure(*args, **kwargs)
+
+
+def coerce_style(style):
+    """style 引数（None / プリセット名 / ApaStyle）を ApaStyle にそろえる。"""
+    if style is None:
+        return ApaStyle()
+    if isinstance(style, str):
+        from .presets import get_style
+        return get_style(style)
+    return style
+
+
+def new_figure(rc, figsize):
+    """pyplot に登録しない Figure を作る。
+
+    pyplot に登録しないので、ノートブックがセルの最後に勝手に表示したり、
+    図を大量に作ったときに開きっぱなしになったりしない。
+    """
+    fig = StyledFigure(figsize=figsize, psytile_rc=rc)
+    StyledCanvas(fig)
+    return fig
+
+
 class ApaElement:
     """図と表の共通の親クラス。
 
@@ -61,8 +116,9 @@ class ApaElement:
     probability_note : bool, str, or iterable
         確率注。False で非表示、True なら本体から検出した水準のみ表示、
         文字列ならそのまま使用、{'*', '**'} なら該当水準のみ。
-    style : ApaStyle, optional
-        書式。省略時は既定値。
+    style : ApaStyle or str, optional
+        書式。プリセット名（'apa' / 'jpa' / 'jpa-en' / 'jpr' など）も使える。
+        省略時は APA（英文）。
     numbering : Numbering, optional
         通し番号の管理オブジェクト。ApaDocument から渡される。
     **style_kwargs
@@ -75,7 +131,7 @@ class ApaElement:
     def __init__(self, number=None, title=None, note=None, specific_notes=None,
                  probability_note=False, style=None, numbering=None,
                  **style_kwargs):
-        base = style if style is not None else ApaStyle()
+        base = coerce_style(style)
         self.style = base.derive(**style_kwargs) if style_kwargs else base
         self.numbering = numbering if numbering is not None else Numbering()
         self.measurer = Measurer(self.style)
@@ -152,10 +208,54 @@ class ApaElement:
         return path
 
     def close(self):
-        """pyplot が保持している Figure を解放する。"""
-        if self._fig is not None:
-            plt.close(self._fig)
-            self._fig = None
+        """描画済みの Figure を手放す（次に使うときに作り直す）。"""
+        self._fig = None
+
+    # -------------------------------------------------------------- #
+    # 表示
+    # -------------------------------------------------------------- #
+    _DISPLAY_DPI = 100          # 画面上の大きさの基準（1インチ = 100px）
+
+    def to_png(self, dpi=None):
+        """保存するときと同じ書式で描いた PNG のバイト列を返す。"""
+        buf = io.BytesIO()
+        self.save(buf, dpi=dpi, format="png")
+        return buf.getvalue()
+
+    def _repr_png_(self):
+        """Jupyter / Colab で、セルの最後に置いたときの表示。
+
+        保存結果と同じものを高解像度で描き、画面上は実寸で表示する。
+        """
+        w, h = self.render().get_size_inches()
+        data = self.to_png(dpi=2 * self._DISPLAY_DPI)
+        return data, {"width": round(w * self._DISPLAY_DPI),
+                      "height": round(h * self._DISPLAY_DPI)}
+
+    def show(self):
+        """画面に表示する。
+
+        ノートブックではセルの出力に、スクリプトでは matplotlib のウィンドウに表示する。
+        """
+        try:
+            from IPython import get_ipython
+            if get_ipython() is not None and \
+                    "IPKernelApp" in get_ipython().config:
+                from IPython.display import display
+                display(self)
+                return
+        except ImportError:
+            pass
+        import matplotlib.image as mpimg
+        import matplotlib.pyplot as plt
+        img = mpimg.imread(io.BytesIO(self.to_png(dpi=self._DISPLAY_DPI)),
+                           format="png")
+        h, w = img.shape[:2]
+        viewer = plt.figure(figsize=(w / self._DISPLAY_DPI,
+                                     h / self._DISPLAY_DPI),
+                            dpi=self._DISPLAY_DPI)
+        viewer.figimage(img)
+        plt.show()
 
     def __repr__(self):
         n = self._number if self._number is not None else self._requested_number

@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.path import Path
 
-from .element import ApaElement
+from .element import ApaElement, new_figure
 from .style import split_style_kwargs
-from .text import format_p
+from .text import cjk_safe, format_p, has_cjk, vertical_text
 
 __all__ = ["ApaFigure", "BarFigure", "ScatterFigure", "LineFigure",
            "HistogramFigure", "SigBar"]
@@ -52,16 +52,6 @@ class SigBar:
             return item
         (i, j), p = item
         return cls(i, j, p)
-
-
-def _stars(p):
-    if p < 0.001:
-        return "***"
-    if p < 0.01:
-        return "**"
-    if p < 0.05:
-        return "*"
-    return "ns"
 
 
 class ApaFigure(ApaElement):
@@ -100,6 +90,12 @@ class ApaFigure(ApaElement):
         self._given_ax = ax
         self.plot_kwargs = plot_kw
         self._ax = None
+        # サブクラスの _draw が設定する：カテゴリーの軸、値の範囲、
+        # 0 を基準にする軸（棒・ヒストグラムの縦軸）
+        self._cat_axes = set()
+        self._value_range = {}
+        self._baseline_axes = set()
+        self._size_warned = False
 
     # -------------------------------------------------------------- #
     @property
@@ -118,19 +114,177 @@ class ApaFigure(ApaElement):
                 ax = self._given_ax
                 fig = ax.get_figure()
             else:
-                fig, ax = plt.subplots(
-                    figsize=self.figsize or self.default_figsize)
+                fig = new_figure(self.style.rc,
+                                 self.figsize or self.default_figsize)
+                ax = fig.add_subplot()
             self._ax = ax
 
             levels = self._draw(ax) or set()
 
-            ax.set_xlabel(self.xlabel)
-            ax.set_ylabel(self.ylabel)
+            ax.set_xlabel(cjk_safe(self.xlabel))
+            self._set_ylabel(ax)
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
+            self._apply_origin(ax)
+            self._draw_axis_break(ax)
 
             self._place_caption(fig, levels)
         return fig
+
+    # -------------------------------------------------------------- #
+    # 縦軸ラベル
+    # -------------------------------------------------------------- #
+    def _set_ylabel(self, ax):
+        """縦軸ラベルを付ける。和文は縦書きにできる（心理学研究 3.9.2(4)ii）。"""
+        label = cjk_safe(self.ylabel)
+        mode = self.style.ylabel_vertical
+        vertical = (mode is True) or (mode == "auto" and has_cjk(label))
+        if not (label and vertical):
+            ax.set_ylabel(label)
+            return
+        text = vertical_text(label, has_glyph=self._glyph_checker())
+        # 縦書きの文字は目盛りの数字に近づきやすいので、少し離す
+        ax.set_ylabel(text, rotation=0, ha="right", va="center",
+                      multialignment="center", linespacing=1.0,
+                      labelpad=mpl.rcParams["axes.labelpad"] + 3)
+
+    def _glyph_checker(self):
+        """和文フォントに字形があるかを調べる関数を返す（なければ None）。"""
+        family = getattr(self.style, "_jp_family", None)
+        if not family:
+            return None
+        try:
+            from matplotlib import font_manager
+            from matplotlib.ft2font import FT2Font
+            path = font_manager.findfont(
+                font_manager.FontProperties(family=family),
+                fallback_to_default=False)
+            font = FT2Font(path)
+        except Exception:
+            return None
+        return lambda ch: font.get_char_index(ord(ch)) != 0
+
+    # -------------------------------------------------------------- #
+    # 原点（0）の扱い
+    # -------------------------------------------------------------- #
+    _ORIGIN_PLAN = {"auto": ("auto", "auto"), "both": ("zero", "zero"),
+                    "x": ("zero", "auto"), "y": ("auto", "zero"),
+                    "none": ("none", "none")}
+
+    def _apply_origin(self, ax):
+        """style.origin にしたがって、軸の範囲に 0 を含めるかを決める。
+
+        'auto' はサブクラスの既定の動き（棒・ヒストグラムは0から）のまま。
+        """
+        plan = self._ORIGIN_PLAN[self.style.origin]
+        for axis, how in zip("xy", plan):
+            if how == "auto" or axis in self._cat_axes:
+                continue
+            scale = ax.get_xscale() if axis == "x" else ax.get_yscale()
+            if scale != "linear":
+                continue                      # 対数軸などには 0 がない
+            get_lim = ax.get_xlim if axis == "x" else ax.get_ylim
+            set_lim = ax.set_xlim if axis == "x" else ax.set_ylim
+            lo, hi = get_lim()
+            vlo, vhi = self._value_range.get(axis) or (
+                (ax.dataLim.x0, ax.dataLim.x1) if axis == "x"
+                else (ax.dataLim.y0, ax.dataLim.y1))
+            if how == "zero":
+                if vlo >= 0:
+                    set_lim(0, max(hi, 0))     # 軸を 0 から始める
+                elif vhi <= 0:
+                    set_lim(min(lo, 0), 0)
+                else:
+                    set_lim(min(lo, 0), max(hi, 0))
+            elif how == "none" and axis in self._baseline_axes:
+                # 棒・ヒストグラムも、値の範囲に合わせて切り詰める
+                span = (vhi - vlo) or abs(vhi) or 1.0
+                set_lim(vlo - 0.05 * span, hi)
+
+    # -------------------------------------------------------------- #
+    # 縦軸の省略の印（心理学研究 3.9.2(3)i）
+    # -------------------------------------------------------------- #
+    _BREAK_MARK = Path([(-1.0, -1.1), (1.0, -0.1), (-1.0, 0.1), (1.0, 1.1)],
+                       [Path.MOVETO, Path.LINETO, Path.MOVETO, Path.LINETO])
+    _BREAK_GAP = Path([(-1.0, -0.55), (1.0, -0.55), (1.0, 0.55), (-1.0, 0.55),
+                       (-1.0, -0.55)],
+                      [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO,
+                       Path.CLOSEPOLY])
+
+    _BREAK_ROOM = 0.08  # 省略の印のために軸の下端に空ける幅（軸の高さ比）
+
+    def _draw_axis_break(self, ax):
+        """縦軸が 0 から始まらないとき、軸の下端近くに省略の印を描く。
+
+        印は、軸の下端と「いちばん下の目盛り・データ」の間に置く。
+        間が狭いときは、目盛りを固定したうえで縦軸の下限を少し下げて
+        場所をつくる（印が目盛りやデータに重ならないように）。
+        """
+        if not self.style.axis_break or ax.get_yscale() != "linear":
+            return
+        lo, hi = ax.get_ylim()
+        vlo = (self._value_range.get("y") or (ax.dataLim.y0, None))[0]
+        if not (lo > 0 and vlo >= 0) or hi <= lo:
+            return
+        ticks = [t for t in ax.get_yticks() if lo <= t <= hi]
+        ref = min([vlo] + ticks[:1])
+        room = self._BREAK_ROOM
+        if (ref - lo) / (hi - lo) < room:
+            new_lo = (ref - room * hi) / (1.0 - room)
+            if new_lo > 0:
+                if ticks:
+                    ax.set_yticks(ticks)
+                ax.set_ylim(new_lo, hi)
+                lo = new_lo
+        pos = max(0.02, min(0.04, (ref - lo) / (hi - lo) / 2.0))
+        lw = self.style.width(self.style.axis_width)
+        common = dict(transform=ax.transAxes, clip_on=False, linestyle="none")
+        # 軸の線を少しだけ白で切り、その上に2本の斜線を描く
+        ax.plot([0], [pos], marker=self._BREAK_GAP, markersize=9,
+                markerfacecolor="white", markeredgewidth=0, zorder=5, **common)
+        ax.plot([0], [pos], marker=self._BREAK_MARK, markersize=9,
+                markerfacecolor="none", markeredgecolor="black",
+                markeredgewidth=lw, zorder=6, **common)
+
+    # -------------------------------------------------------------- #
+    # 図の大きさの確認（心理学研究 3.9.1(3)）
+    # -------------------------------------------------------------- #
+    def size_check(self):
+        """最小の文字を 7 pt にしたときの横幅を計算する。
+
+        心理学研究では、図の中の一番小さな文字が 7 pt になるよう縮小／拡大
+        したときの横幅が 7 cm 以内なら半ページ幅、14 cm 以内なら全幅になる。
+
+        Returns
+        -------
+        dict
+            smallest_pt（図中の最小の文字の大きさ）、width_cm_at_7pt
+            （7 pt にしたときの横幅）、column（'half' / 'full' / 'too wide'）。
+            番号・題・注の大きさは含めない（本文側で組まれることが多いため）。
+        """
+        s = self.style
+        smallest = min(s.size(r) for r in ("label", "tick", "legend", "body"))
+        width_in = self.render().get_size_inches()[0]
+        width_cm = width_in * 2.54 * 7.0 / smallest
+        column = ("half" if width_cm <= 7.0 else
+                  "full" if width_cm <= 14.0 else "too wide")
+        return {"smallest_pt": float(smallest),
+                "width_cm_at_7pt": round(float(width_cm), 1),
+                "column": column}
+
+    def save(self, path, dpi=None, **kwargs):
+        result = super().save(path, dpi=dpi, **kwargs)
+        if self.style.size_check and not self._size_warned:
+            info = self.size_check()
+            if info["column"] == "too wide":
+                self._size_warned = True
+                warnings.warn(
+                    f"{self.caption_text()} is {info['width_cm_at_7pt']} cm wide "
+                    f"when its smallest text ({info['smallest_pt']:g} pt) is "
+                    "scaled to 7 pt; 心理学研究 allows up to 14 cm "
+                    "(執筆・投稿の手びき 3.9.1(3)). Make the figure narrower "
+                    "or the text larger.", stacklevel=2)
+        return result
 
     def _place_caption(self, fig, levels):
         s = self.style
@@ -204,7 +358,8 @@ class BarFigure(ApaFigure):
         kw = dict(self.plot_kwargs)
         kw.setdefault("color", "lightgray")
         kw.setdefault("edgecolor", "black")
-        kw.setdefault("linewidth", s.width("medium"))
+        kw.setdefault("linewidth", s.width("medium") if s.plot_line_width is None
+                      else s.plot_width())
 
         x_arr = np.asarray(self.x)
         if x_arr.dtype.kind in "USO":
@@ -215,10 +370,19 @@ class BarFigure(ApaFigure):
         y_arr = np.asarray(self.y, dtype=float)
         yerr = None if self.yerr is None else np.asarray(self.yerr, dtype=float)
 
-        ax.bar(positions, y_arr, yerr=yerr, capsize=4, **kw)
+        error_kw = dict(kw.pop("error_kw", None) or {})
+        if s.plot_line_width is not None:
+            # データの線の太さを決めている書式（心理学研究 3.9.2(3)ii）では、
+            # エラーバーもその太さにそろえる
+            error_kw.setdefault("elinewidth", s.plot_width())
+            error_kw.setdefault("capthick", s.plot_width())
+        kw.setdefault("capsize", 4)
+        ax.bar(positions, y_arr, yerr=yerr, error_kw=error_kw, **kw)
         if labels is not None:
             ax.set_xticks(positions)
-            ax.set_xticklabels(labels)
+            ax.set_xticklabels([cjk_safe(v) for v in labels])
+            self._cat_axes.add("x")
+        self._baseline_axes.add("y")
 
         if yerr is None:
             upper, lower = y_arr, y_arr
@@ -240,7 +404,7 @@ class BarFigure(ApaFigure):
                         f"Significance bar ({bar.col_start}, {bar.col_end}) "
                         "is out of range; skipped.")
                     continue
-                star = _stars(bar.p)
+                star = s.p_mark(bar.p)
                 if bar.label is not None:
                     text = bar.label
                 elif self.p_display == "stars":
@@ -265,6 +429,7 @@ class BarFigure(ApaFigure):
                 level += step
             ax.set_ylim(top=level + step * 0.3)
 
+        self._value_range["y"] = (float(np.min(lower)), float(np.max(upper)))
         if np.min(lower) >= 0:
             ax.set_ylim(bottom=0)      # 正値データのみゼロ起点にする
         return levels
@@ -301,8 +466,10 @@ class ScatterFigure(ApaFigure):
             if mask.sum() >= 2:
                 slope, intercept = np.polyfit(xf[mask], yf[mask], 1)
                 ends = np.array([xf[mask].min(), xf[mask].max()])
+                s = self.style
                 ax.plot(ends, slope * ends + intercept, "k--",
-                        lw=self.style.width("medium"))
+                        lw=(s.width("medium") if s.plot_line_width is None
+                            else s.plot_width()))
             else:
                 warnings.warn(
                     "Trendline skipped: fewer than two valid data points.")
@@ -343,11 +510,22 @@ class LineFigure(ApaFigure):
             kw.setdefault("marker", markers[i % len(markers)])
             kw.setdefault("markerfacecolor", "white" if i % 2 else "black")
             kw.setdefault("markersize", 5)
-            kw.setdefault("linewidth", s.width("medium") * 1.2)
-            label = (self.legend_labels[i]
+            kw.setdefault("linewidth", s.plot_width())
+            label = (cjk_safe(self.legend_labels[i])
                      if self.legend_labels and i < len(self.legend_labels)
                      else None)
             ax.plot(self.x, row, label=label, **kw)
+        x_arr = np.asarray(self.x)
+        if x_arr.dtype.kind in "USO":
+            self._cat_axes.add("x")
+        elif x_arr.dtype.kind in "iuf" and x_arr.size:
+            # 回・セッションなど整数の横軸は、目盛りをデータの位置だけにする
+            # （1.5 回のような目盛りを出さない）。
+            values = np.unique(x_arr[np.isfinite(x_arr)])
+            if (values.size <= 12
+                    and np.allclose(values, np.round(values))):
+                ax.set_xticks(values)
+                ax.set_xticklabels([str(int(round(v))) for v in values])
 
         if self.legend_labels and any(self.legend_labels):
             ax.legend(frameon=False, loc=self.legend_loc, title=self.legend_title)
@@ -368,7 +546,12 @@ class HistogramFigure(ApaFigure):
         kw = dict(self.plot_kwargs)
         kw.setdefault("color", "lightgray")
         kw.setdefault("edgecolor", "black")
-        kw.setdefault("linewidth", self.style.width("medium"))
-        ax.hist(self.data, bins=self.bins, **kw)
+        s = self.style
+        kw.setdefault("linewidth", s.width("medium") if s.plot_line_width is None
+                      else s.plot_width())
+        counts, _, _ = ax.hist(self.data, bins=self.bins, **kw)
+        counts = np.asarray(counts, dtype=float)
+        self._value_range["y"] = (float(counts.min()), float(counts.max()))
+        self._baseline_axes.add("y")
         ax.set_ylim(bottom=0)
         return set()

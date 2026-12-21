@@ -2,7 +2,7 @@
 
 書式と通し番号を1か所で決め、同じ操作感で図も表も作れるようにする::
 
-    doc = ApaDocument(auto_number=True, japanese=False, font_size=10)
+    doc = ApaDocument(style=jpa_style(), font_size=10)
     fig1 = doc.bar(x=..., y=..., title="...")     # Figure 1
     tbl1 = doc.table(data=..., headers=...)       # Table 1
     doc.save_all("output/", fmt="pdf")
@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .element import Numbering
+from .element import Numbering, coerce_style
 from .figure import BarFigure, HistogramFigure, LineFigure, ScatterFigure
-from .style import ApaStyle
 from .table import ApaTable
 
 __all__ = ["ApaDocument"]
@@ -25,8 +24,9 @@ class ApaDocument:
 
     Parameters
     ----------
-    style : ApaStyle, optional
-        書式。省略時は既定値。
+    style : ApaStyle or str, optional
+        書式。``apa_style()`` / ``jpa_style()`` / ``jpr_style()`` の結果か、
+        プリセット名（'apa' / 'jpa' / 'jpa-en' / 'jpr'）。省略時は APA（英文）。
     auto_number : bool
         True なら number を省略した図表に自動で連番を振る
         （図と表は別々に数える）。
@@ -38,7 +38,7 @@ class ApaDocument:
 
     def __init__(self, style=None, auto_number=True, start_number=1,
                  **style_kwargs):
-        base = style if style is not None else ApaStyle()
+        base = coerce_style(style)
         self.style = base.derive(**style_kwargs) if style_kwargs else base
         self.numbering = Numbering(auto=auto_number, start=start_number)
         self.elements = []

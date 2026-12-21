@@ -12,8 +12,8 @@ APAでは図も表も同じ構造を持つ（APA 7th, 7.5節/7.8節）::
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+import warnings
+from dataclasses import dataclass, field
 
 from .style import merge_styles, text_kwargs
 from .text import sup
@@ -26,6 +26,9 @@ class CaptionLine:
     text: str
     style: dict
     size: float
+    # 行頭の語だけ書体を変える場合（「Note.」を斜体にするなど）
+    lead: str = ""
+    lead_style: dict = field(default_factory=dict)
 
 
 class Caption:
@@ -70,6 +73,10 @@ class Caption:
             lines.append(CaptionLine(f"{self.label} {self.number}",
                                      s.number_style, size))
         if self.title:
+            if str(self.title).rstrip().endswith((".", "。", "．")):
+                warnings.warn(
+                    "Table and figure titles should not end with a period "
+                    "(APA 7th; 執筆・投稿の手びき 3.8.3(1)).", stacklevel=4)
             kw = text_kwargs(s.title_style, size)
             for line in self.m.wrap(self.title, width, **kw):
                 lines.append(CaptionLine(line, s.title_style, size))
@@ -84,26 +91,39 @@ class Caption:
         lines = []
 
         if self.note:
-            # 見出し語を含めた状態で折り返してから1行目だけイタリックにする。
-            # mathtext はCJKを描画できないため、和文ラベルのときは
-            # イタリック化を行わない（和文では立体が通例）。
-            plain = f"{s.note_label} {self.note}"
+            # 見出し語を含めた状態で折り返し、描くときに1行目の見出し語だけ
+            # 斜体にする（欧文の「Note.」。和文の「注）」は立体のまま）。
+            # 欧文の「Note.」のあとは空白を入れ、和文の「注）」のあとは詰める。
+            sep = " " if s.note_label.isascii() else ""
+            plain = f"{s.note_label}{sep}{self.note}"
             wrapped = self.m.wrap(plain, width, **kw)
-            if s.note_label.isascii():
-                wrapped[0] = wrapped[0].replace(
-                    s.note_label, rf"$\it{{{s.note_label}}}$", 1)
             lines += [CaptionLine(t, base, size) for t in wrapped]
+            if s.note_label.isascii() and wrapped[0].startswith(s.note_label):
+                lines[-len(wrapped)].lead = s.note_label
+                lines[-len(wrapped)].lead_style = {"style": "italic"}
 
         if self.specific_notes:
             items = (self.specific_notes.items()
                      if isinstance(self.specific_notes, dict)
                      else enumerate(self.specific_notes))
-            for key, body in items:
-                marker = key if isinstance(key, str) else "abcdefghijkl"[key]
-                marker_w = self.m.width(sup(marker), **kw)
-                wrapped = self.m.wrap(body, width - marker_w, **kw)
-                wrapped[0] = sup(marker) + wrapped[0]
-                lines += [CaptionLine(t, base, size) for t in wrapped]
+            items = [(key if isinstance(key, str) else "abcdefghijkl"[key],
+                      str(body).strip()) for key, body in items]
+            if s.specific_notes_inline:
+                # 全体の注の次の段落から始め、2つ目以降は改行せずに続ける
+                # （APA 7th 7.14、執筆・投稿の手びき 3.8.4(2), 3.9.4(2)）。
+                text = ""
+                for marker, body in items:
+                    if text:
+                        text += " " if text[-1].isascii() else ""
+                    text += sup(marker) + body
+                lines += [CaptionLine(t, base, size)
+                          for t in self.m.wrap(text, width, **kw)]
+            else:
+                for marker, body in items:
+                    marker_w = self.m.width(sup(marker), **kw)
+                    wrapped = self.m.wrap(body, width - marker_w, **kw)
+                    wrapped[0] = sup(marker) + wrapped[0]
+                    lines += [CaptionLine(t, base, size) for t in wrapped]
 
         text = self.probability_text(detected_levels)
         if text:
@@ -118,9 +138,13 @@ class Caption:
             return ""
         if isinstance(pn, str):
             return pn
+        s = self.style
         levels = set(detected_levels or ()) if pn is True else set(pn)
-        order = [m for m in ("*", "**", "***") if m in levels]
-        return " ".join(f"{m}$p$ < {self.style.p_levels[m]}." for m in order)
+        items = [f"{m}$p$ < {s.p_levels[m]}" for m in s.p_marks() if m in levels]
+        if not items:
+            return ""
+        # APA：「*p < .05. **p < .01.」／心理学研究：「*p < .05, **p < .01.」
+        return s.p_note_separator.join(items) + s.p_note_terminator
 
     # -------------------------------------------------------------- #
     @staticmethod
@@ -139,7 +163,16 @@ class Caption:
             kw = text_kwargs(merge_styles(line.style, extra_style), line.size)
             # ベースラインで揃える（上付き文字を含む行が下にずれないように）
             baseline = y + self.m.ascent(**kw)
-            fig.text(x_in / fig_w, 1.0 - baseline / fig_h, line.text,
-                     ha="left", va="baseline", **kw)
+            x, text = x_in, line.text
+            if line.lead and text.startswith(line.lead):
+                lead_kw = text_kwargs(merge_styles(line.style, extra_style,
+                                                   line.lead_style), line.size)
+                fig.text(x / fig_w, 1.0 - baseline / fig_h, line.lead,
+                         ha="left", va="baseline", **lead_kw)
+                x += self.m.width(line.lead, **lead_kw)
+                text = text[len(line.lead):]
+            if text:
+                self.m.draw_text(fig, x / fig_w, 1.0 - baseline / fig_h,
+                                 text, ha="left", va="baseline", **kw)
             y += line.size * self.style.line_spacing / 72.0
         return y
