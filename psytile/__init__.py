@@ -56,7 +56,7 @@ psytile
 matplotlib には和文フォントが同梱されていないため、初回だけ用意が必要::
 
     import psytile
-    psytile.install_japanese_font()          # 約9MB、キャッシュに保存
+    psytile.install_japanese_font()          # 取得は約10MB、キャッシュに保存
 
     doc = ApaDocument(style=jpa_style())     # 心理学研究の和文の図表
 
@@ -88,7 +88,7 @@ from .style import ApaStyle
 from .table import ApaTable, Rule, SectionRow, Spanner
 from .text import Measurer, apa_num, format_p, sup
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     # ファサード

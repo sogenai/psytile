@@ -115,7 +115,8 @@ class ApaFigure(ApaElement):
                 fig = ax.get_figure()
             else:
                 fig = new_figure(self.style.rc,
-                                 self.figsize or self.default_figsize)
+                                 self.figsize or self.default_figsize,
+                                 japanese_font=self.style.japanese_family)
                 ax = fig.add_subplot()
             self._ax = ax
 

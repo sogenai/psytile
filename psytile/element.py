@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import warnings
 
 import matplotlib as mpl
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -71,8 +73,44 @@ class StyledCanvas(FigureCanvasAgg):
     """保存処理の全体（PDF のフォント埋め込みを含む）に書式を適用するキャンバス。"""
 
     def print_figure(self, *args, **kwargs):
+        _check_embedded_font(
+            getattr(self.figure, "_psytile_japanese_font", None),
+            args[0] if args else None, kwargs.get("format"))
         with mpl.rc_context(getattr(self.figure, "_psytile_rc", {})):
             return super().print_figure(*args, **kwargs)
+
+
+# フォントを埋め込む形式。CFF 方式の和文フォントは、これらで正しく表示
+# されないことがある（https://github.com/sogenai/psytile/issues/1）。
+_EMBEDDING_FORMATS = {"pdf", "ps", "eps"}
+_warned_fonts = set()
+
+
+def _check_embedded_font(family, target, fmt):
+    """CFF 方式の和文フォントを PDF などに埋め込むときに警告する（1回だけ）。"""
+    if not family or family in _warned_fonts:
+        return
+    if fmt is None:
+        try:
+            fmt = os.path.splitext(os.fspath(target))[1].lstrip(".") or None
+        except TypeError:                     # BytesIO など
+            fmt = None
+    fmt = (fmt or mpl.rcParams["savefig.format"]).lower()
+    if fmt not in _EMBEDDING_FORMATS:
+        return
+    from . import fonts
+    if fonts.font_format(family) != "cff":
+        return
+    _warned_fonts.add(family)
+    warnings.warn(
+        f"The Japanese font {family!r} stores its glyphs as CFF outlines. "
+        f"matplotlib embeds such fonts in {fmt.upper()} files in a way that "
+        "some viewers (e.g. MuPDF-based ones) cannot display, so Japanese "
+        "text may disappear there. PNG output is not affected. Use a "
+        "TrueType Japanese font instead: run "
+        "psytile.install_japanese_font(source='noto-serif-jp') "
+        "(or 'noto-sans-jp'), or pass japanese_font='...'. "
+        "See https://github.com/sogenai/psytile/issues/1", stacklevel=4)
 
 
 def coerce_style(style):
@@ -85,13 +123,15 @@ def coerce_style(style):
     return style
 
 
-def new_figure(rc, figsize):
+def new_figure(rc, figsize, japanese_font=None):
     """pyplot に登録しない Figure を作る。
 
     pyplot に登録しないので、ノートブックがセルの最後に勝手に表示したり、
     図を大量に作ったときに開きっぱなしになったりしない。
+    ``japanese_font`` は、PDF に保存するときのフォント形式の確認に使う。
     """
     fig = StyledFigure(figsize=figsize, psytile_rc=rc)
+    fig._psytile_japanese_font = japanese_font
     StyledCanvas(fig)
     return fig
 
@@ -197,11 +237,14 @@ class ApaElement:
 
         Notes
         -----
-        フォントの実体はテキストの生成時ではなく描画時に解決されるため、
-        保存もこのメソッド（rcParams を適用した状態）から行う必要がある。
-        `element.figure.savefig(...)` を直接呼ぶと既定フォントに戻る。
+        ``element.figure.savefig(...)`` で直接保存しても書式は保たれる
+        （図そのものが書式を持っているため）。
         """
         fig = self.render()
+        if not isinstance(fig, StyledFigure):
+            # 利用者が作った図（ax=）。psytile の図は StyledCanvas が確かめる
+            _check_embedded_font(self.style.japanese_family, path,
+                                 kwargs.get("format"))
         with mpl.rc_context(self.style.rc):
             fig.savefig(path, dpi=dpi or self.style.dpi,
                         facecolor="white", **kwargs)

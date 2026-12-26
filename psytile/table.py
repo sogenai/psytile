@@ -374,7 +374,8 @@ class ApaTable(ApaElement):
             total_h = (2 * s.margin + caption_h + gap_caption + table_h
                        + gap_note + notes_h)
 
-            fig = new_figure(self.style.rc, (total_w, total_h))
+            fig = new_figure(self.style.rc, (total_w, total_h),
+                             japanese_font=self.style.japanese_family)
             fig.patch.set_facecolor("white")
 
             x0 = s.margin

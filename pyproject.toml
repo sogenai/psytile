@@ -14,6 +14,9 @@ authors = [{ name = "so" }]
 dependencies = [
     "matplotlib>=3.6",          # 3.6 以降：文字ごとのフォントの切り替え（和欧混植）
     "numpy",
+    # 和文フォントの形式の判定と、太さを固定したフォントの作成に使う。
+    # 4.60.2 未満には既知の脆弱性（CVE-2025-66034 など）がある
+    "fonttools>=4.60.2",
 ]
 keywords = ["APA", "JPA", "table", "booktabs", "three-line table", "matplotlib",
             "psychology", "Japanese"]
@@ -44,3 +47,12 @@ version = { attr = "psytile.__version__" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]             # インストールせずに pytest を実行できるように
+# テストはわざと和文フォントのない環境で動かすため、その状況で出る警告は
+# 表示しない（警告そのものを確かめるテストでは、pytest.warns が受け取る）。
+# pyparsing の書き方の変更のお知らせ（matplotlib 3.10.0 などで出る）も表示しない。
+filterwarnings = [
+    "ignore:Glyph .* missing from font:UserWarning",
+    "ignore:japanese=True but no Japanese font was found:UserWarning",
+    "ignore:No Japanese .* font was found:UserWarning",
+    "ignore:'\\w+' (argument is )?deprecated:DeprecationWarning",
+]

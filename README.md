@@ -29,10 +29,12 @@
 ## インストール
 
 ```bash
-pip install git+https://github.com/sogenai/psytile.git
+pip install git+https://github.com/sogenai/psytile.git@v0.4.1
 ```
 
-Python 3.9 以上、matplotlib 3.6 以上、numpy が必要です。
+Python 3.9 以上、matplotlib 3.6 以上、numpy、fonttools 4.60.2 以上が必要です（足りないものは自動で入ります）。古い Python では、修正済みの新しい Pillow（matplotlib が使う画像ライブラリ）が入らないことがあるため、Python 3.11 以上をおすすめします。
+
+**PyPI では配布していません。** `pip install psytile` は使わないでください（同じ名前のパッケージが PyPI に現れても、本パッケージとは関係ありません）。
 
 ## 書式（プリセット）
 
@@ -108,7 +110,7 @@ doc.save_all("output", fmt="pdf")   # table1.pdf, figure1.pdf ...
 ```python
 from psytile import ApaDocument, Spanner, jpa_style, sup
 
-# 明朝体の和文フォントが無ければ、初回だけ Noto Serif JP（約12MB）を取得します
+# 明朝体の和文フォントが無ければ、初回だけ Noto Serif JP を取得します（約14MB、1分ほど）
 jp = ApaDocument(style=jpa_style(download_fonts=True), font_size=10)
 
 jp.table(
@@ -215,14 +217,45 @@ matplotlib には和文フォントが入っていません。OS に和文フォ
 
 ```python
 import psytile
-psytile.install_japanese_font(source="noto-serif-jp")   # 明朝体：Noto Serif JP（約12MB）
-psytile.install_japanese_font(source="noto-sans-jp")    # ゴシック体：Noto Sans JP（約9MB）
-psytile.font_status()                                    # 使われるフォントの確認
+psytile.install_japanese_font(source="noto-serif-jp")   # 明朝体：Noto Serif JP（取得は約14MB）
+psytile.install_japanese_font(source="noto-sans-jp")    # ゴシック体：Noto Sans JP（取得は約10MB）
+psytile.font_status()                                    # 使われるフォントと、その形式の確認
 ```
+
+取得するのは、Google Fonts が配布している TrueType 方式のフォントです。太さを自由に変えられる形式（可変フォント）で配布されているため、初回だけ Regular と Bold の2つの太さを取り出して保存します（1つ10〜30秒ほど。保存されるのは明朝体で約16MB、ゴシック体で約12MB）。2回目からは、保存したものが psytile の作ったファイルと同じ中身かを確かめて使うので、取得も作成もしません。途中で切れていたり別物に変わっていたりしたら、取得し直して置き換えます。
 
 `jpa_style(download_fonts=True)` のように指定すると、書式に合う和文フォント（`jpa` は明朝体）が無いときに自動で取得します。`download_fonts` を指定せず、合うフォントが無い場合は、ほかの和文フォント（ゴシック体など）を警告つきで使います。オフライン環境では、フォントファイルを `psytile/_fonts/` に置くか、環境変数 `PSYTILE_FONT_DIR` でフォルダを指定してください。
 
-ほかのフォントを URL から取得する場合は `install_font_from_url()` を使います。取得したフォントは matplotlib が読み込むので、信頼できる配布元の https の URL を使い、配布元が公開している SHA-256 を `sha256=` に渡してください。指定しないと内容を照合できないため、警告が出ます。
+使う和文フォントを名前で決めることもできます。
+
+```python
+style = psytile.jpa_style(japanese_font="Yu Mincho")     # Windows の游明朝
+```
+
+#### PDF に保存するときのフォントの形式
+
+和文フォントには、文字の形の収め方が TrueType 方式のものと CFF 方式のもの（Linux によく入っている Noto Sans CJK / Noto Serif CJK など）があります。matplotlib は CFF 方式のフォントを PDF に正しく埋め込めないため、**CFF 方式の和文フォントで作った PDF は、一部の PDF ビューア（MuPDF を使うものなど）で和文が表示されません**（[#1](https://github.com/sogenai/psytile/issues/1)）。PNG には影響しません。
+
+そのため psytile は、和文フォントが複数あるときは TrueType 方式のものを優先して使います。CFF 方式の和文フォントしかない状態で PDF に保存すると、警告が出ます。その場合は `install_japanese_font()` で TrueType 方式のフォントを取得するか、`japanese_font=` で TrueType 方式のフォントを指定してください。手元のフォントの形式は `psytile.font_status()["japanese_formats"]` で確認できます（`'truetype'` なら問題ありません）。なお、自分で作った図（`ax=`）を `fig.savefig()` で保存するときは警告が出ないので、形式を先に確かめてください。
+
+#### Google Colab で使う
+
+Colab はセッションが終わると中身が消えるため、フォントは毎回取得し直しになります。Google ドライブにフォントの置き場所を作っておくと、2回目からはそこにあるものを使います。
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+
+import os
+os.environ["PSYTILE_FONT_DIR"] = "/content/drive/MyDrive/psytile-fonts"   # import psytile より前に
+
+import psytile
+psytile.install_japanese_font(source="noto-serif-jp")
+```
+
+ほかのフォントを URL から取得する場合は `install_font_from_url()` を使います。取得したフォントは matplotlib が読み込むので、信頼できる配布元の https の URL を使い、配布元が公開している SHA-256 を `sha256=` に渡してください。指定しないと内容を照合できないため、警告が出ます。保存先に同じ名前のファイルがあるときも照合し、違っていれば取得し直して置き換えます。受け取る大きさは 200 MB までです（`max_bytes=` で変えられます）。
+
+`psytile/_fonts/` と `PSYTILE_FONT_DIR` のフォルダにあるフォントは、自分で置いたものも含めてすべて読み込みます（中身の照合はしません）。**他人が書き込めるフォルダは指定しないでください。**
 
 より詳しい例は `demo.py` を参照してください。
 
@@ -237,7 +270,8 @@ pytest
 
 - PDF には TrueType（Type 42）でフォントを埋め込みます。Type 3 フォントを受け付けない学術誌にも投稿できます。
 - 文字は、欧文の書体を先に、和文の書体を後に並べて指定しています。欧文は欧文書体（Times 系・Arial 系）、和文は和文書体で描かれます。
-- Noto CJK のような OpenType（CFF）形式の和文フォントを使った PDF では、一部の PDF ツールが「フォントの種類が一致しない」という注意を出すことがあります。matplotlib の埋め込み方によるもので、表示と印刷には影響しません。
+- 和文フォントは TrueType 方式のものを使ってください。CFF 方式の和文フォントで作った PDF は、一部の PDF ビューアで和文が表示されません（上の「PDF に保存するときのフォントの形式」を参照）。
+- 文字列は LaTeX では描きません。matplotlib の `text.usetex` を有効にしていても、psytile の図表では無効になります（表の文字列が LaTeX の命令として実行されるのを防ぐためです）。
 - 書式の判断は最終的に、投稿先の最新の規定を確認してください。
 
 ## 免責事項
@@ -248,6 +282,6 @@ pytest
 
 MIT License（`LICENSE` を参照）。
 
-フォント本体は同梱していません。`install_japanese_font()` で取得する Noto CJK は SIL Open Font License 1.1 で提供されています。フォントを同梱して再配布する場合は、ライセンス全文もあわせて同梱してください（`psytile/_fonts/README.md` を参照）。
+フォント本体は同梱していません。`install_japanese_font()` で取得する Noto Serif JP / Noto Sans JP は SIL Open Font License 1.1 で提供されています。フォントを同梱して再配布する場合は、ライセンス全文もあわせて同梱してください（`psytile/_fonts/README.md` を参照）。
 
 変更履歴は `CHANGELOG.md` を参照してください。

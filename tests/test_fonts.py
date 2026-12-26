@@ -89,7 +89,7 @@ def test_download_itself_refuses_file_urls(tmp_path):
 
 
 def test_checksum_mismatch_leaves_no_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(fonts.urllib.request, "urlopen",
+    monkeypatch.setattr(fonts, "_open_url",
                         lambda *a, **k: FakeResponse(b"not the real font"))
     dest = tmp_path / "f.otf"
     with pytest.raises(OSError, match="checksum mismatch"):
@@ -102,7 +102,7 @@ def test_checksum_mismatch_leaves_no_file(tmp_path, monkeypatch):
 def test_checksum_match_saves_file(tmp_path, monkeypatch):
     import hashlib
     body = b"font bytes"
-    monkeypatch.setattr(fonts.urllib.request, "urlopen",
+    monkeypatch.setattr(fonts, "_open_url",
                         lambda *a, **k: FakeResponse(body))
     dest = tmp_path / "f.otf"
     fonts._download("https://example.com/f.otf", dest,

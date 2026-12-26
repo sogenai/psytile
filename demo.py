@@ -96,7 +96,8 @@ tbl2 = doc.table(
         ["Class-level variance", ".21***", ".05", ".11", ".31"],
     ],
     headers=["Effect", "Estimate", "SE", "LL", "UL"],
-    spanners=[Spanner("95% CI", 3, 4)],
+    # CI のような略語は斜体にしない（APA 第7版）。統計記号の SE などは斜体
+    spanners=[Spanner("95% CI", 3, 4, style={"style": "normal"})],
     indent={1: 1, 2: 1, 3: 1, 5: 1},
     col_align="decimal",
     header_style={"style": "italic"},
@@ -126,7 +127,7 @@ print(apa_num(0.4531, 2, leading_zero=False))   # -> .45
 # 心理学研究（日本心理学会『執筆・投稿の手びき』）・和文
 # ======================================================================
 # matplotlib には和文フォントが同梱されていないため、初回だけ用意が必要。
-# download_fonts=True にすると、明朝体（Noto Serif JP、約12MB）が無ければ取得する。
+# download_fonts=True にすると、明朝体（Noto Serif JP、取得は約14MB）が無ければ取得する。
 # オフライン環境では psytile/_fonts/ に置くか PSYTILE_FONT_DIR を設定する。
 status = psytile.font_status()
 print("\n使用可能な和文フォント:", status["japanese_available"] or "なし")

@@ -157,4 +157,4 @@ def test_font_size_out_of_range_warns():
 
 
 def test_version_exported():
-    assert psytile.__version__ == "0.4.0"
+    assert psytile.__version__ == "0.4.1"

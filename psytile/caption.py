@@ -20,6 +20,17 @@ from .text import sup
 
 __all__ = ["Caption", "CaptionLine"]
 
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+
+def _note_marker(index):
+    """特定注の記号：a, b, …, z, aa, ab, …"""
+    index = int(index)
+    if index < len(_LETTERS):
+        return _LETTERS[index]
+    return (_LETTERS[index // len(_LETTERS) - 1]
+            + _LETTERS[index % len(_LETTERS)])
+
 
 @dataclass
 class CaptionLine:
@@ -106,7 +117,7 @@ class Caption:
             items = (self.specific_notes.items()
                      if isinstance(self.specific_notes, dict)
                      else enumerate(self.specific_notes))
-            items = [(key if isinstance(key, str) else "abcdefghijkl"[key],
+            items = [(key if isinstance(key, str) else _note_marker(key),
                       str(body).strip()) for key, body in items]
             if s.specific_notes_inline:
                 # 全体の注の次の段落から始め、2つ目以降は改行せずに続ける

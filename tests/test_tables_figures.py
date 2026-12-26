@@ -30,7 +30,7 @@ def make_table(**kwargs):
 
 
 def test_version():
-    assert psytile.__version__ == "0.4.0"
+    assert psytile.__version__ == "0.4.1"
 
 
 # ----------------------------------------------------------------- 数値の整形

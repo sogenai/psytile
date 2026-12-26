@@ -126,3 +126,14 @@ def test_title_ending_with_a_period_warns():
 def test_figure_caption_labels_follow_the_preset():
     fig = quiet(BarFigure, x=["A", "B"], y=[1, 2], number=2, style="jpa")
     assert fig.caption_text() == "Figure 2"
+
+
+def test_many_specific_notes_get_letters_beyond_l():
+    """特定注が13個以上あっても、記号が m, n, … z, aa と続く。"""
+    t = table(apa_style(specific_notes_inline=False),
+              specific_notes=["Note."] * 28)
+    texts = note_texts(t)
+    assert texts[12].startswith("$^{m}$")
+    assert texts[25].startswith("$^{z}$")
+    assert texts[26].startswith("$^{aa}$")
+    assert texts[27].startswith("$^{ab}$")

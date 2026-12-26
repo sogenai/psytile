@@ -39,8 +39,8 @@ class ApaStyle:
     どの要素クラス（BarFigure, ApaTable など）のコンストラクタにも、
     ここのフィールド名をそのままキーワード引数として渡せる。
 
-        ApaTable(..., font_size=9, japanese=True)
-        BarFigure(..., font_size=9, japanese=True)
+        ApaTable(..., font_size=9, note_size=8)
+        BarFigure(..., font_size=9, origin="both")
 
     Notes
     -----
@@ -58,6 +58,7 @@ class ApaStyle:
     font_family: str = "sans-serif"          # 'sans-serif' | 'serif'
     font_list: list | None = None
     japanese: bool = False
+    japanese_font: str | None = None         # 和文フォントを名前で指定する
     font_size: float = 10.0                  # 基準サイズ（本体・データラベル）
     title_size: float | None = None          # 表番号・図番号・タイトル
     note_size: float | None = None           # 注
@@ -143,8 +144,9 @@ class ApaStyle:
     embed_fonttype: int = 42
     """PDF/EPS に埋め込むフォントの形式。
 
-    42 は TrueType / OpenType としての埋め込みで、文字の検索とコピーが
-    でき、多くの学術誌が拒否する Type 3 を避けられる。matplotlib の既定は
+    42 は TrueType としての埋め込みで、文字の検索とコピーができ、多くの
+    学術誌が拒否する Type 3 を避けられる。CFF 方式の OpenType フォントは
+    正しく埋め込めないため、和文は TrueType 方式のフォントを使う。matplotlib の既定は
     3 なので、ここで明示的に上書きしている。
     """
 
@@ -187,42 +189,83 @@ class ApaStyle:
                           f"{rng} (got {detail}).", stacklevel=3)
 
     def _resolve_japanese_font(self):
-        """和文フォントを探し、必要なら取得する。"""
+        """和文フォントを探し、必要なら取得する。
+
+        優先順:
+        1. ``japanese_font`` で名前を指定したフォント
+        2. 本文の書体（明朝／ゴシック）に合い、TrueType 方式のもの
+        3. ``download_fonts=True`` なら、TrueType 方式のフォントを取得
+           （取得できなければ、警告を出して 4 か 5 で続ける）
+        4. 本文の書体に合う CFF 方式のもの（PDF に保存すると警告が出る）
+        5. 書体の合わないもの（警告つき）
+        """
         from . import fonts as _fonts
 
         available = _fonts.available_japanese_families()
+        if self.japanese_font:
+            if self.japanese_font in _fonts.installed_families():
+                self._jp_family = self.japanese_font
+                return
+            warnings.warn(
+                f"The Japanese font {self.japanese_font!r} was not found, so "
+                "another one is used. Check the name with "
+                "psytile.font_status() or matplotlib's font list.",
+                stacklevel=3)
+
         serif = self.font_family == "serif"
         words = _JP_SERIF_WORDS if serif else _JP_SANS_WORDS
-        preferred = [n for n in available if any(w in n for w in words)]
-        if preferred:
-            # 本文の書体（明朝 / ゴシック）に合うものを使う
+        source = "noto-serif-jp" if serif else "noto-sans-jp"
+
+        def truetype_first(names):
+            # PDF に埋め込んで正しく表示される TrueType 方式のものを先に
+            return sorted(names,
+                          key=lambda n: _fonts.font_format(n) != "truetype")
+
+        preferred = truetype_first(
+            [n for n in available if any(w in n for w in words)])
+        if preferred and _fonts.font_format(preferred[0]) == "truetype":
             self._jp_family = preferred[0]
             return
 
-        source = "noto-serif-jp" if serif else "noto-sans-jp"
         if self.download_fonts:
-            self._jp_family = _fonts.install_japanese_font(source=source)
+            try:
+                self._jp_family = _fonts.install_japanese_font(source=source)
+                return
+            except OSError as exc:
+                if not available:
+                    raise
+                # 取得できなくても、手元にある和文フォントで続ける
+                warnings.warn(
+                    f"Could not download a Japanese font ({exc}). "
+                    "A Japanese font already on this system is used instead.",
+                    stacklevel=3)
+
+        if preferred:
+            # CFF 方式しかない。PNG では問題ないので、PDF の保存時に警告する
+            self._jp_family = preferred[0]
             return
 
         if available:
             kind = "明朝体（serif）" if serif else "ゴシック体（sans-serif）"
+            other = truetype_first(available)[0]
             warnings.warn(
-                f"No Japanese {kind} font was found, so {available[0]!r} is "
+                f"No Japanese {kind} font was found, so {other!r} is "
                 f"used instead. To get a matching font, run "
                 f"psytile.install_japanese_font(source={source!r}).",
                 stacklevel=3)
-            self._jp_family = available[0]
+            self._jp_family = other
             return
 
-        size = "12" if serif else "9"
+        size = "14" if serif else "10"
         warnings.warn(
             "japanese=True but no Japanese font was found, so Japanese "
             "characters will render as blank boxes. Fix it with one of:\n"
             f"  1. psytile.install_japanese_font(source={source!r})"
             f"   # download once (~{size} MB)\n"
             f"  2. psytile.get_style({self.preset!r}, download_fonts=True)\n"
-            "  3. set PSYTILE_FONT_DIR to a directory holding a .otf/.ttf\n"
-            "  4. pass font_list=[...] naming a font installed on this system\n"
+            "  3. set PSYTILE_FONT_DIR to a directory holding a .ttf\n"
+            "  4. pass japanese_font='...' naming a font installed on this "
+            "system\n"
             "Run psytile.font_status() to see what is currently visible.",
             stacklevel=3)
 
@@ -317,6 +360,11 @@ class ApaStyle:
         jp = ([found] if found else []) + [f for f in JP_FONTS if f != found]
         return [f for f in fonts if f not in jp] + jp
 
+    @property
+    def japanese_family(self):
+        """和文に使うフォントの名前（和文を使わないとき・見つからないときは None）。"""
+        return getattr(self, "_jp_family", None) if self.japanese else None
+
     def font_stack(self):
         """実際に入っているフォントだけを、優先順に並べたリスト。
 
@@ -382,6 +430,9 @@ class ApaStyle:
             "mathtext.fontset": ("dejavusans" if self.font_family == "sans-serif"
                                  else "stix"),
             "axes.unicode_minus": not self.japanese,
+            # 利用者が LaTeX での描画を有効にしていても使わない。表の文字列が
+            # LaTeX の命令として実行されるのを防ぎ、和文も描けるようにする
+            "text.usetex": False,
         }
 
 
