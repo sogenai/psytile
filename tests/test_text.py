@@ -1,6 +1,10 @@
 """和文の扱い（縦書き・上付き文字・禁則処理）のテスト。"""
 
+import matplotlib as mpl
+import numpy as np
 import pytest
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 
 from psytile import sup
 from psytile import ApaStyle
@@ -33,11 +37,32 @@ def test_cjk_safe_converts_superscripts_only_in_japanese_text():
     assert cjk_safe(f"2年生以上{sup('a')}") == "2年生以上ᵃ"
     assert cjk_safe(f"Study time{sup('a')}") == f"Study time{sup('a')}"
     assert cjk_safe("平均") == "平均"
+    # $^{a}$ と直接書いた場合も同じ
+    assert cjk_safe("2年生以上$^{a}$、3年生$^{12}$") == "2年生以上ᵃ、3年生¹²"
 
 
 def test_cjk_safe_warns_about_other_math_in_japanese_text():
     with pytest.warns(UserWarning, match="math"):
         cjk_safe(r"平均 $\alpha$")
+
+
+def _draw(text, fontset, letters):
+    """数式の既定の書体を letters（"it" は斜体、"rm" は立体）にして描く。"""
+    with mpl.rc_context({"mathtext.fontset": fontset,
+                         "mathtext.default": letters}):
+        fig = Figure(figsize=(1, 0.5), dpi=200)
+        canvas = FigureCanvasAgg(fig)
+        fig.text(0.2, 0.3, text, fontsize=20)
+        canvas.draw()
+        return np.array(canvas.buffer_rgba())
+
+
+@pytest.mark.parametrize("fontset", ["stix", "dejavusans"])
+def test_note_markers_are_upright(fontset):
+    """注の記号 a は立体。斜体では、小さい a が α に見える。"""
+    marker = _draw(sup("a"), fontset, "it")
+    assert np.array_equal(marker, _draw("$^{a}$", fontset, "rm"))
+    assert not np.array_equal(marker, _draw("$^{a}$", fontset, "it"))
 
 
 def test_line_breaks_keep_punctuation_off_the_line_start():

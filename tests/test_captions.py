@@ -4,7 +4,8 @@ import warnings
 
 import pytest
 
-from psytile import ApaTable, BarFigure, apa_style, jpa_style, jpr_style
+from psytile import (ApaTable, BarFigure, apa_style, jpa_style, jpr_style,
+                     sup)
 
 
 def quiet(fn, *args, **kwargs):
@@ -73,18 +74,18 @@ def test_specific_notes_run_in_one_paragraph():
     t = table(apa_style(), specific_notes=["One.", "Two."])
     texts = note_texts(t)
     assert len(texts) == 1
-    assert texts[0] == "$^{a}$One. $^{b}$Two."
+    assert texts[0] == f"{sup('a')}One. {sup('b')}Two."
 
 
 def test_specific_notes_can_be_one_per_line():
     t = table(apa_style(specific_notes_inline=False),
               specific_notes=["One.", "Two."])
-    assert note_texts(t) == ["$^{a}$One.", "$^{b}$Two."]
+    assert note_texts(t) == [f"{sup('a')}One.", f"{sup('b')}Two."]
 
 
 def test_japanese_specific_notes_join_without_spaces():
     t = table(quiet(jpa_style), specific_notes=["補足1。", "補足2。"])
-    assert note_texts(t) == ["$^{a}$補足1。$^{b}$補足2。"]
+    assert note_texts(t) == [f"{sup('a')}補足1。{sup('b')}補足2。"]
 
 
 def test_notes_come_in_the_order_general_specific_probability():
@@ -133,7 +134,7 @@ def test_many_specific_notes_get_letters_beyond_l():
     t = table(apa_style(specific_notes_inline=False),
               specific_notes=["Note."] * 28)
     texts = note_texts(t)
-    assert texts[12].startswith("$^{m}$")
-    assert texts[25].startswith("$^{z}$")
-    assert texts[26].startswith("$^{aa}$")
-    assert texts[27].startswith("$^{ab}$")
+    assert texts[12].startswith(sup('m'))
+    assert texts[25].startswith(sup('z'))
+    assert texts[26].startswith(sup('aa'))
+    assert texts[27].startswith(sup('ab'))

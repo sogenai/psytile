@@ -46,8 +46,16 @@ def format_p(p, digits=3, with_label=True):
 
 
 def sup(text):
-    """上付き文字を作る。特定注のマーカーなどに使う。sup('a') -> '$^{a}$'"""
-    return rf"$^{{{text}}}$"
+    r"""上付き文字を作る。特定注の記号などに使う。
+
+    文字は立体にする。APA・心理学研究・JPR のいずれも、注の記号の a, b, c は
+    立体で示している。斜体では、小さい a がギリシャ文字の α と紛らわしい。
+    斜体の上付き文字が必要なときは、``"$^{n}$"`` のように直接書く。
+
+    >>> sup('a')
+    '$^{\\mathrm{a}}$'
+    """
+    return rf"$^{{\mathrm{{{text}}}}}$"
 
 
 class Measurer:
@@ -166,7 +174,8 @@ NO_LINE_END = "（［｛〔〈《「『【‘“("
 
 
 _SUP_TOKEN = re.compile(r"^\$\^\{[^$]*\}\$$")
-_SUP_ANY = re.compile(r"\$\^\{([^$]*)\}\$")
+# sup() の出力（立体）と、直接書かれた $^{a}$ の両方に合う
+_SUP_ANY = re.compile(r"\$\^\{(?:\\mathrm\{([^${}]*)\}|([^$]*))\}\$")
 
 # Unicode の上付き文字。matplotlib の数式（mathtext）は和文を描けないため、
 # 和文を含む文字列では sup() の記号をこれに置き換える。
@@ -206,7 +215,7 @@ def cjk_safe(text):
         return text
 
     def repl(m):
-        body = m.group(1)
+        body = m.group(1) if m.group(1) is not None else m.group(2)
         if all(ch in _SUPERSCRIPTS for ch in body):
             return "".join(_SUPERSCRIPTS[ch] for ch in body)
         return m.group(0)

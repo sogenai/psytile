@@ -218,7 +218,7 @@ def test_japanese_text_with_math_does_not_turn_into_boxes(recwarn):
               note="$N$ = 100（各群 $n$ = 50）。", style="jpa")
     t.to_png()
     texts = [x.get_text() for x in t.figure.texts]
-    assert "2年生以上" in texts and "$^{a}$" in texts
+    assert "2年生以上" in texts and sup('a') in texts
     assert "注）" in texts and "$N$" in texts
     assert not [w for w in recwarn if "missing from font" in str(w.message)
                 or "dummy" in str(w.message)]
@@ -231,7 +231,7 @@ def test_mixed_text_pieces_are_placed_side_by_side():
     t.render()
     pieces = {x.get_text(): x for x in t.figure.texts}
     left = pieces["2年生以上"].get_position()[0]
-    right = pieces["$^{a}$"].get_position()[0]
+    right = pieces[sup('a')].get_position()[0]
     width = t.measurer.width("2年生以上",
                              **t._tk(t._style_for(0, 0, t.body_style), "body"))
     fig_w = t.figure.get_size_inches()[0]
